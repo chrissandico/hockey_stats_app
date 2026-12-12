@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:hockey_stats_app/models/data_models.dart';
 import 'package:hockey_stats_app/services/line_configuration_service.dart';
+import 'package:hockey_stats_app/services/ap_players.dart';
 import 'package:hockey_stats_app/services/stats_service.dart';
 
 // Data class to represent a line position
@@ -161,7 +162,9 @@ class _DraggablePlayerButton extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '#${player.jerseyNumber}',
+                  ApPlayers.isStandInId(player.id)
+                      ? 'AP'
+                      : '#${player.jerseyNumber}',
                   style: TextStyle(
                     fontSize: jerseyFontSize,
                     fontWeight: FontWeight.bold,
@@ -728,12 +731,15 @@ class _PlayerSelectionWidgetState extends State<PlayerSelectionWidget> {
                         if (currentSpot != null)
                           'currently in ${currentSpot.positionType} line ${currentSpot.lineIndex + 1}',
                         if (_isPlayerAbsent(player)) 'absent',
+                        if (ApPlayers.isStandInId(player.id)) 'AP',
                       ].join(' - ');
                       return ListTile(
                         leading: CircleAvatar(
-                          child: Text('${player.jerseyNumber}'),
+                          child: Text(ApPlayers.isStandInId(player.id)
+                              ? 'AP'
+                              : '${player.jerseyNumber}'),
                         ),
-                        title: Text('#${player.jerseyNumber}'),
+                        title: Text(ApPlayers.labelFor(player)),
                         subtitle: details.isEmpty ? null : Text(details),
                         onTap: () => Navigator.of(sheetContext).pop(player),
                       );
@@ -872,7 +878,7 @@ class _PlayerSelectionWidgetState extends State<PlayerSelectionWidget> {
         return AlertDialog(
           title: Row(
             children: [
-              Text('Player #${player.jerseyNumber}'),
+              Text('Player ${ApPlayers.labelFor(player)}'),
               if (isAbsent) ...[
                 const SizedBox(width: 8),
                 const Icon(

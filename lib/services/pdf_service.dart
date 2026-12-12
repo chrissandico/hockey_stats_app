@@ -367,9 +367,12 @@ class PdfService {
             .firstOrNull;
         if (attendance != null && attendance.absentPlayerIds.isNotEmpty) {
           final absentSet = attendance.absentPlayerIds.toSet();
+          final apSet = attendance.apReplacedPlayerIds.toSet();
           dnpJerseys = players
               .where((p) => absentSet.contains(p.id))
-              .map((p) => '#${p.jerseyNumber}')
+              .map((p) => apSet.contains(p.id)
+                  ? '#${p.jerseyNumber} (AP)'
+                  : '#${p.jerseyNumber}')
               .toList();
         }
       } catch (e) {

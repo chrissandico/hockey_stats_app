@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 import 'package:hockey_stats_app/models/data_models.dart';
+import 'package:hockey_stats_app/services/ap_players.dart';
 import 'package:hockey_stats_app/screens/view_stats_screen.dart';
 import 'package:uuid/uuid.dart';
 import 'package:hockey_stats_app/utils/team_utils.dart';
@@ -130,9 +131,12 @@ class _LogGoalScreenState extends State<LogGoalScreen> {
     final playersBox = Hive.box<Player>('players');
     
     // Load goalies separately
-    _goalies = playersBox.values
-        .where((p) => p.teamId == widget.teamId && p.position == 'G')
-        .toList();
+    _goalies = ApPlayers.effectivePlayersForGame(
+        playersBox.values
+            .where((p) => p.teamId == widget.teamId && p.position == 'G')
+            .toList(),
+        widget.gameId,
+        widget.teamId);
     _goalies.sort((a, b) => a.jerseyNumber.compareTo(b.jerseyNumber));
     
     // Use passed goalie from log stats screen, or set default if none passed and none selected
@@ -143,9 +147,12 @@ class _LogGoalScreenState extends State<LogGoalScreen> {
     }
     
     // Filter out goalies (players with position "G") for skaters
-    final allSkaters = playersBox.values
-        .where((p) => p.teamId == widget.teamId && p.position != 'G')
-        .toList();
+    final allSkaters = ApPlayers.effectivePlayersForGame(
+        playersBox.values
+            .where((p) => p.teamId == widget.teamId && p.position != 'G')
+            .toList(),
+        widget.gameId,
+        widget.teamId);
     
     // Get forwards and sort by jersey number
     final forwards = allSkaters.where((player) => 
@@ -242,7 +249,10 @@ class _LogGoalScreenState extends State<LogGoalScreen> {
     setState(() {
       final playersBox = Hive.box<Player>('players');
       if (_selectedTeam == widget.teamId) {
-        _playersForTeam = playersBox.values.where((p) => p.teamId == widget.teamId).toList();
+        _playersForTeam = ApPlayers.effectivePlayersForGame(
+            playersBox.values.where((p) => p.teamId == widget.teamId).toList(),
+            widget.gameId,
+            widget.teamId);
         // Sort players by jersey number
         _playersForTeam.sort((a, b) => a.jerseyNumber.compareTo(b.jerseyNumber));
       } else {

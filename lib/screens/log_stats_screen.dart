@@ -15,6 +15,7 @@ import 'package:hockey_stats_app/services/background_sync_service.dart';
 import 'package:hockey_stats_app/screens/log_shot_screen.dart';
 import 'package:hockey_stats_app/services/voice_command_parser.dart';
 import 'package:hockey_stats_app/services/voice_input_service.dart';
+import 'package:hockey_stats_app/services/ap_players.dart';
 import 'package:hockey_stats_app/widgets/voice_verify_sheet.dart';
 import 'package:hockey_stats_app/services/line_configuration_service.dart';
 import 'package:hockey_stats_app/widgets/share_dialog.dart';
@@ -178,11 +179,19 @@ class _LogStatsScreenState extends State<LogStatsScreen> {
     
     try {
       final playersBox = Hive.box<Player>('players');
-      
+      // AP stand-ins swap in for AP-replaced players (read straight from
+      // the attendance record, so list building never races the async
+      // attendance load). AP events count for the team; the AP's own
+      // stats are never tracked.
+      final apReplacedIds =
+          ApPlayers.apReplacedIdsForGame(widget.gameId, widget.teamId);
+
       // Load goalies separately
-      _goalies = playersBox.values
-          .where((p) => p.teamId == widget.teamId && p.position == 'G')
-          .toList();
+      _goalies = ApPlayers.effectivePlayers(
+          playersBox.values
+              .where((p) => p.teamId == widget.teamId && p.position == 'G')
+              .toList(),
+          apReplacedIds);
       _goalies.sort((a, b) => a.jerseyNumber.compareTo(b.jerseyNumber));
       
       // Set default goalie if available and none selected
@@ -191,9 +200,11 @@ class _LogStatsScreenState extends State<LogStatsScreen> {
       }
       
       // Filter out goalies (players with position "G") for skaters
-      final players = playersBox.values
-          .where((p) => p.teamId == widget.teamId && p.position != 'G')
-          .toList();
+      final players = ApPlayers.effectivePlayers(
+          playersBox.values
+              .where((p) => p.teamId == widget.teamId && p.position != 'G')
+              .toList(),
+          apReplacedIds);
       
       if (mounted) {
         setState(() {
@@ -1118,7 +1129,9 @@ class _LogStatsScreenState extends State<LogStatsScreen> {
 
   String _describeEvent(GameEvent event) {
     final jersey = _jerseyForPlayerId(event.primaryPlayerId);
-    final who = jersey != null ? ' #$jersey' : '';
+    final who = ApPlayers.isStandInId(event.primaryPlayerId)
+        ? ' AP'
+        : (jersey != null ? ' #$jersey' : '');
     switch (event.eventType) {
       case 'Shot':
         if (event.isGoal == true) {
