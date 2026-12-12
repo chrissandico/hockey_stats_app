@@ -29,6 +29,7 @@ class AttendanceDialog extends StatefulWidget {
 class _AttendanceDialogState extends State<AttendanceDialog> {
   List<Player> _yourTeamPlayers = [];
   Set<String> _absentPlayerIds = {}; // Track absent players (deselected)
+  Set<String> _apReplacedPlayerIds = {}; // Absent players replaced by an AP
   bool _isLoadingPlayers = false;
   bool _isSaving = false;
   Game? _currentGame;
@@ -92,6 +93,7 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
       if (existingAttendance != null) {
         setState(() {
           _absentPlayerIds = existingAttendance.absentPlayerIds.toSet();
+          _apReplacedPlayerIds = existingAttendance.apReplacedPlayerIds.toSet();
         });
         print('Loaded attendance from GameAttendance: ${_absentPlayerIds.length} absent players');
         return;
@@ -124,6 +126,7 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
     setState(() {
       if (_absentPlayerIds.contains(player.id)) {
         _absentPlayerIds.remove(player.id);
+        _apReplacedPlayerIds.remove(player.id);
       } else {
         _absentPlayerIds.add(player.id);
       }
@@ -156,6 +159,8 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
         id: existingAttendance?.id ?? uuid.v4(),
         gameId: widget.gameId,
         absentPlayerIds: _absentPlayerIds.toList(),
+        apReplacedPlayerIds:
+            _apReplacedPlayerIds.where(_absentPlayerIds.contains).toList(),
         timestamp: timestamp,
         teamId: widget.teamId,
         isSynced: false,
@@ -372,6 +377,16 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
                               size: 16,
                               color: Colors.red,
                             ),
+                          if (!isPresent &&
+                              _apReplacedPlayerIds.contains(player.id))
+                            const Text(
+                              'AP',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.amber,
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -379,6 +394,53 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
                 );
               },
             ),
+    );
+  }
+
+  /// AP replacement toggles, one per absent player. An AP (affiliate
+  /// player) fills the absent player's spot under a stand-in identity
+  /// (AP 00); the AP's stats are not tracked.
+  Widget _buildApSection() {
+    final absentPlayers = _yourTeamPlayers
+        .where((p) => _absentPlayerIds.contains(p.id))
+        .toList()
+      ..sort((a, b) => a.jerseyNumber.compareTo(b.jerseyNumber));
+    return Container(
+      padding: const EdgeInsets.all(8.0),
+      decoration: BoxDecoration(
+        color: Colors.amber.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.amber.withOpacity(0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'AP replacements (AP stats are not tracked)',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+          ),
+          for (final player in absentPlayers)
+            Row(
+              children: [
+                Expanded(
+                  child: Text('#${player.jerseyNumber} replaced by an AP'),
+                ),
+                Switch(
+                  value: _apReplacedPlayerIds.contains(player.id),
+                  onChanged: (value) {
+                    setState(() {
+                      if (value) {
+                        _apReplacedPlayerIds.add(player.id);
+                      } else {
+                        _apReplacedPlayerIds.remove(player.id);
+                      }
+                    });
+                  },
+                ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 
@@ -465,6 +527,11 @@ class _AttendanceDialogState extends State<AttendanceDialog> {
                       ),
                     ),
             ),
+
+            if (_absentPlayerIds.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _buildApSection(),
+            ],
 
             // Action buttons
             const SizedBox(height: 16),

@@ -281,6 +281,13 @@ class GameAttendance extends HiveObject {
   @HiveField(5)
   String teamId;
 
+  /// Roster player IDs whose absence is covered by an AP (affiliate
+  /// player) for this game. Always a subset of [absentPlayerIds]. The AP
+  /// plays under a stand-in identity (see ApPlayers); AP events count for
+  /// the team but are never tracked as any player's stats.
+  @HiveField(6)
+  List<String> apReplacedPlayerIds;
+
   GameAttendance({
     required this.id,
     required this.gameId,
@@ -288,7 +295,8 @@ class GameAttendance extends HiveObject {
     required this.timestamp,
     required this.teamId,
     this.isSynced = false,
-  });
+    List<String>? apReplacedPlayerIds,
+  }) : apReplacedPlayerIds = apReplacedPlayerIds ?? [];
 }
 
 @HiveType(typeId: 7)

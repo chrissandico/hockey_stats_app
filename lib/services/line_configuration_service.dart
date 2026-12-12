@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hockey_stats_app/models/data_models.dart';
+import 'ap_players.dart';
 import 'dart:convert';
 
 /// Service to manage line configurations globally across the app
@@ -149,17 +150,26 @@ class LineConfigurationService {
       final prefs = await SharedPreferences.getInstance();
 
       final workingFConfig = _forwardLines.map((line) =>
-        line.map((player) => player?.id).toList()
+        line.map(persistedLinePlayerId).toList()
       ).toList();
       await prefs.setString('working_forward_lines_$gameId', json.encode(workingFConfig));
 
       final workingDConfig = _defenseLines.map((line) =>
-        line.map((player) => player?.id).toList()
+        line.map(persistedLinePlayerId).toList()
       ).toList();
       await prefs.setString('working_defense_lines_$gameId', json.encode(workingDConfig));
     } catch (e) {
       print('Error auto-saving working line configuration: $e');
     }
+  }
+
+  /// The ID to persist for [player] in a saved line config. An AP
+  /// stand-in is always saved as the roster player it replaces, so saved
+  /// configs — including the team default — only ever hold roster IDs,
+  /// and an AP can never leak into another game's lineup.
+  static String? persistedLinePlayerId(Player? player) {
+    if (player == null) return null;
+    return ApPlayers.replacedPlayerId(player.id) ?? player.id;
   }
 
   /// Whether a decoded saved line config can belong to the roster
@@ -256,10 +266,19 @@ class LineConfigurationService {
         if (j < config[i].length) {
           final playerId = config[i][j];
           if (playerId != null) {
-            final player = players.firstWhere(
+            var player = players.firstWhere(
               (p) => p.id == playerId,
               orElse: () => Player(id: '', jerseyNumber: 0),
             );
+            if (player.id.isEmpty) {
+              // An AP stand-in may be filling this roster player's slot
+              // for this game (see attendance): resolve the saved slot
+              // to the stand-in rather than losing the slot.
+              player = players.firstWhere(
+                (p) => p.id == ApPlayers.standInIdFor(playerId.toString()),
+                orElse: () => Player(id: '', jerseyNumber: 0),
+              );
+            }
             if (player.id.isNotEmpty) {
               targetLines[i][j] = player;
             } else {
@@ -282,10 +301,10 @@ class LineConfigurationService {
       final prefs = await SharedPreferences.getInstance();
       
       final forwardConfig = _forwardLines.map((line) =>
-        line.map((player) => player?.id).toList()
+        line.map(persistedLinePlayerId).toList()
       ).toList();
       final defenseConfig = _defenseLines.map((line) =>
-        line.map((player) => player?.id).toList()
+        line.map(persistedLinePlayerId).toList()
       ).toList();
 
       final fJson = json.encode(forwardConfig);

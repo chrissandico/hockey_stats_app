@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 import 'package:hockey_stats_app/models/data_models.dart';
+import 'package:hockey_stats_app/services/ap_players.dart';
 import 'package:hockey_stats_app/screens/view_stats_screen.dart';
 import 'package:uuid/uuid.dart';
 import 'package:hockey_stats_app/services/sheets_service.dart'; // Import the service
@@ -122,8 +123,12 @@ class _LogPenaltyScreenState extends State<LogPenaltyScreen> {
           
           // Find and select the player
           if (existingEvent.primaryPlayerId.isNotEmpty) {
-            _selectedPlayer = playersBox.values
-                .where((p) => p.teamId == widget.teamId)
+            _selectedPlayer = ApPlayers.effectivePlayersForGame(
+                    playersBox.values
+                        .where((p) => p.teamId == widget.teamId)
+                        .toList(),
+                    widget.gameId,
+                    widget.teamId)
                 .firstWhere(
                   (p) => p.id == existingEvent.primaryPlayerId,
                   orElse: () => Player(id: '', jerseyNumber: 0, teamId: ''),
@@ -149,7 +154,10 @@ class _LogPenaltyScreenState extends State<LogPenaltyScreen> {
     
     try {
       // Fetch players from Hive 'players' box for the authenticated team
-      _yourTeamPlayers = playersBox.values.where((p) => p.teamId == widget.teamId).toList();
+      _yourTeamPlayers = ApPlayers.effectivePlayersForGame(
+          playersBox.values.where((p) => p.teamId == widget.teamId).toList(),
+          widget.gameId,
+          widget.teamId);
       
       // Sort players by jersey number
       _yourTeamPlayers.sort((a, b) => a.jerseyNumber.compareTo(b.jerseyNumber));

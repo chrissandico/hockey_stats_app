@@ -2254,6 +2254,7 @@ class SheetsService {
         attendance.teamId,
         attendance.absentPlayerIds.join(','),
         attendance.timestamp.toIso8601String(),
+        attendance.apReplacedPlayerIds.join(','),
       ];
 
       final Map<String, dynamic> body = {
@@ -2270,7 +2271,7 @@ class SheetsService {
         // Update existing row
         result = await _makeRequest(
           'POST',
-          'values/GameAttendance!A$existingRowIndex:D$existingRowIndex?valueInputOption=USER_ENTERED',
+          'values/GameAttendance!A$existingRowIndex:E$existingRowIndex?valueInputOption=USER_ENTERED',
           body: body,
         );
         print('Updated existing attendance record at row $existingRowIndex for game ${attendance.gameId}');

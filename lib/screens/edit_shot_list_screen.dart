@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 import 'package:hockey_stats_app/models/data_models.dart';
+import 'package:hockey_stats_app/services/ap_players.dart';
 import 'package:hockey_stats_app/screens/log_shot_screen.dart';
 import 'package:hockey_stats_app/screens/log_penalty_screen.dart';
 import 'package:hockey_stats_app/services/sheets_service.dart';
@@ -65,6 +66,9 @@ class _EditShotListScreenState extends State<EditShotListScreen> {
       return 'Team Event';
     }
     
+    if (ApPlayers.isStandInId(playerId)) {
+      return 'AP 00';
+    }
     try {
       final player = playersBox.values.firstWhere((p) => p.id == playerId);
       return '#${player.jerseyNumber}';

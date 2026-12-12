@@ -298,13 +298,15 @@ class GameAttendanceAdapter extends TypeAdapter<GameAttendance> {
       timestamp: fields[3] as DateTime,
       teamId: fields[5] as String,
       isSynced: fields[4] as bool,
+      apReplacedPlayerIds:
+          (fields[6] as List?)?.cast<String>() ?? <String>[],
     );
   }
 
   @override
   void write(BinaryWriter writer, GameAttendance obj) {
     writer
-      ..writeByte(6)
+      ..writeByte(7)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -316,7 +318,9 @@ class GameAttendanceAdapter extends TypeAdapter<GameAttendance> {
       ..writeByte(4)
       ..write(obj.isSynced)
       ..writeByte(5)
-      ..write(obj.teamId);
+      ..write(obj.teamId)
+      ..writeByte(6)
+      ..write(obj.apReplacedPlayerIds);
   }
 
   @override
