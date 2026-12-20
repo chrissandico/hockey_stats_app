@@ -35,19 +35,32 @@ void main() {
   final goalies = [g31, g72];
 
   group('resolveDefaultGoalie', () {
-    test('remembered goalie wins over the first goalie', () {
+    // The teams alternate starters game to game: with two goalies the
+    // expected starter is the one who did NOT start last game.
+    test('two goalies: the other goalie is expected after #72 started',
+        () {
       expect(
-          GoalieGuardrail.resolveDefaultGoalie(goalies, 'player_108'), g72);
+          GoalieGuardrail.resolveDefaultGoalie(goalies, 'player_108'), g31);
+    });
+
+    test('two goalies: the other goalie is expected after #31 started',
+        () {
+      expect(
+          GoalieGuardrail.resolveDefaultGoalie(goalies, 'player_116'), g72);
     });
 
     test('no memory falls back to the first goalie', () {
       expect(GoalieGuardrail.resolveDefaultGoalie(goalies, null), g31);
     });
 
-    test('remembered goalie no longer on the roster falls back to first',
-        () {
+    test('last starter no longer on the roster falls back to first', () {
       expect(
           GoalieGuardrail.resolveDefaultGoalie(goalies, 'player_gone'), g31);
+    });
+
+    test('three or more goalies: the last starter is repeated', () {
+      final three = [g31, g72, goalie('player_130', 1)];
+      expect(GoalieGuardrail.resolveDefaultGoalie(three, 'player_108'), g72);
     });
 
     test('no goalies resolves to null', () {

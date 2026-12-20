@@ -8,31 +8,44 @@ import 'ap_players.dart';
 /// logged the start of a game against the wrong goalie that way, and
 /// both times the fix had to be made by hand on the backend because the
 /// app could only correct a goalie shot-by-shot. These helpers back the
-/// three-part fix: remember the goalie a team used last, confirm the
-/// starter before a fresh game, and flip a whole game's events to the
-/// right goalie in one action.
+/// three-part fix: track who started the last game, confirm the starter
+/// before a fresh game, and flip a whole game's events to the right
+/// goalie in one action.
+///
+/// These teams normally alternate starters game to game, so the
+/// expected starter is the goalie who did NOT start last game — the
+/// preselection predicts the rotation instead of repeating last game.
 ///
 /// Stats are derived from each event's goalieOnIceId, so moving the ID
 /// is the whole fix — team score never depends on it.
 class GoalieGuardrail {
-  /// The goalie to preselect for a game: the one this team used most
-  /// recently ([rememberedId], when he is still on the roster) rather
-  /// than blindly the first goalie. Falls back to the first goalie, and
-  /// to null when the team has no goalies.
+  /// The goalie to preselect as this game's expected starter.
+  ///
+  /// With two goalies and a known last starter, the OTHER goalie is
+  /// expected (the rotation alternates game to game). With any other
+  /// roster shape the last starter is repeated when he is still on the
+  /// roster. Falls back to the first goalie, and to null when the team
+  /// has no goalies.
   static Player? resolveDefaultGoalie(
-      List<Player> goalies, String? rememberedId) {
+      List<Player> goalies, String? lastStarterId) {
     if (goalies.isEmpty) return null;
-    if (rememberedId != null) {
-      for (final goalie in goalies) {
-        if (goalie.id == rememberedId) return goalie;
+    if (lastStarterId != null) {
+      final lastStarter =
+          goalies.where((g) => g.id == lastStarterId).firstOrNull;
+      if (lastStarter != null) {
+        if (goalies.length == 2) {
+          return goalies.firstWhere((g) => g.id != lastStarterId);
+        }
+        return lastStarter;
       }
     }
     return goalies.first;
   }
 
-  /// The ID to remember for [goalie]. An AP stand-in is remembered as
-  /// the roster goalie it replaces: stand-ins are rebuilt per game, so
-  /// remembering the stand-in ID itself would never match next game.
+  /// The ID to remember for a starting [goalie]. An AP stand-in is
+  /// remembered as the roster goalie it replaces: stand-ins are rebuilt
+  /// per game, so remembering the stand-in ID itself would never match
+  /// next game.
   static String rememberedIdFor(Player goalie) =>
       ApPlayers.replacedPlayerId(goalie.id) ?? goalie.id;
 
