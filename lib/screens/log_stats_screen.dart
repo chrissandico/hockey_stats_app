@@ -16,6 +16,8 @@ import 'package:hockey_stats_app/screens/log_shot_screen.dart';
 import 'package:hockey_stats_app/services/voice_command_parser.dart';
 import 'package:hockey_stats_app/services/voice_input_service.dart';
 import 'package:hockey_stats_app/services/ap_players.dart';
+import 'package:hockey_stats_app/services/goalie_guardrail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hockey_stats_app/widgets/voice_verify_sheet.dart';
 import 'package:hockey_stats_app/services/line_configuration_service.dart';
 import 'package:hockey_stats_app/widgets/share_dialog.dart';
@@ -194,9 +196,15 @@ class _LogStatsScreenState extends State<LogStatsScreen> {
           apReplacedIds);
       _goalies.sort((a, b) => a.jerseyNumber.compareTo(b.jerseyNumber));
       
-      // Set default goalie if available and none selected
+      // Set default goalie if available and none selected: the goalie
+      // this team used most recently (remembered per team), not blindly
+      // the lowest-numbered one — that silent default put two December
+      // games on the wrong goalie. The starter confirmation below
+      // double-checks the pick before a fresh game's first shot.
       if (_goalies.isNotEmpty && _selectedGoalie == null) {
-        _selectedGoalie = _goalies.first;
+        final prefs = await SharedPreferences.getInstance();
+        _selectedGoalie = GoalieGuardrail.resolveDefaultGoalie(
+            _goalies, prefs.getString(_lastGoalieKey));
       }
       
       // Filter out goalies (players with position "G") for skaters
@@ -212,6 +220,10 @@ class _LogStatsScreenState extends State<LogStatsScreen> {
           _isLoadingPlayers = false;
         });
       }
+
+      // Fresh game with a real choice to make: confirm the starter
+      // once, before the first shot can land on the wrong goalie.
+      await _maybeConfirmStartingGoalie();
     } catch (e) {
       print('Error loading players: $e');
       if (mounted) {
@@ -222,6 +234,147 @@ class _LogStatsScreenState extends State<LogStatsScreen> {
     }
   }
   
+  // --- Goalie guardrail: remember, confirm, repair ---
+
+  String get _lastGoalieKey => 'last_goalie_${widget.teamId}';
+  String get _goalieConfirmedKey => 'goalie_confirmed_${widget.gameId}';
+  bool _starterPromptShown = false;
+
+  Future<void> _rememberGoalie(Player goalie) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+          _lastGoalieKey, GoalieGuardrail.rememberedIdFor(goalie));
+    } catch (e) {
+      print('Error remembering goalie: $e');
+    }
+  }
+
+  /// Before a fresh game (nothing logged yet) with more than one
+  /// goalie to choose from, ask once who is starting. The remembered
+  /// goalie is already selected, so a keeper whose starter never
+  /// changes just taps him once; a keeper whose starter changed
+  /// catches it here instead of after the game.
+  Future<void> _maybeConfirmStartingGoalie() async {
+    if (!mounted || _starterPromptShown || _goalies.length < 2) return;
+    final hasEvents =
+        gameEventsBox.values.any((e) => e.gameId == widget.gameId);
+    if (hasEvents) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_goalieConfirmedKey) ?? false) return;
+      _starterPromptShown = true;
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final chosen = await showDialog<Player>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text("Who's starting in net?"),
+          content: Text(
+              '${ApPlayers.labelFor(_selectedGoalie ?? _goalies.first)} is selected. '
+              'Every shot this game counts against the goalie picked here.'),
+          actions: [
+            for (final goalie in _goalies)
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, goalie),
+                child: Text(ApPlayers.labelFor(goalie)),
+              ),
+          ],
+        ),
+      );
+      if (chosen == null) return;
+      if (mounted) {
+        setState(() {
+          _selectedGoalie = chosen;
+        });
+      }
+      await _rememberGoalie(chosen);
+      await prefs.setBool(_goalieConfirmedKey, true);
+    } catch (e) {
+      print('Error confirming starting goalie: $e');
+    }
+  }
+
+  /// Whole-game goalie repair: move every event in this game that is
+  /// credited to one of our goalies onto the goalie who actually
+  /// played. The in-app version of the backend flips of Dec 13/19.
+  Future<void> _showGoalieFixDialog() async {
+    final rosterGoalies = Hive.box<Player>('players')
+        .values
+        .where((p) => p.teamId == widget.teamId && p.position == 'G')
+        .toList();
+    final goalieIds = GoalieGuardrail.teamGoalieIds(rosterGoalies);
+    final events =
+        gameEventsBox.values.where((e) => e.gameId == widget.gameId).toList();
+    final counts =
+        GoalieGuardrail.goalieEventCounts(events, widget.gameId, goalieIds);
+    if (!mounted) return;
+    if (counts.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('No goalie shots logged yet in this game.')),
+      );
+      return;
+    }
+    String labelForId(String id) {
+      for (final g in [..._goalies, ...rosterGoalies]) {
+        if (g.id == id) return ApPlayers.labelFor(g);
+      }
+      return ApPlayers.labelForId(id);
+    }
+
+    final split =
+        counts.entries.map((e) => '${labelForId(e.key)}: ${e.value}').join('  ·  ');
+    final target = await showDialog<Player>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Who was in net for this whole game?'),
+        content: Text('Right now: $split\n\n'
+            'Tap the goalie who actually played — every shot in this '
+            'game moves to him.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          for (final goalie in _goalies)
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, goalie),
+              child: Text(ApPlayers.labelFor(goalie)),
+            ),
+        ],
+      ),
+    );
+    if (target == null || !mounted) return;
+    final toFlip = GoalieGuardrail.eventsToFlip(events,
+        gameId: widget.gameId,
+        goalieIds: goalieIds,
+        targetGoalieId: target.id);
+    for (final event in toFlip) {
+      event.goalieOnIceId = target.id;
+      event.isSynced = false;
+      await gameEventsBox.put(event.id, event);
+      MemoryCacheService().cacheEvent(event);
+      BackgroundSyncService().queueEventForSync(event);
+    }
+    if (toFlip.isNotEmpty) {
+      CentralizedDataService().invalidateEvent(widget.gameId);
+      CentralizedDataService().clearCache();
+    }
+    setState(() {
+      _selectedGoalie = target;
+    });
+    await _rememberGoalie(target);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+          content: Text(toFlip.isEmpty
+              ? 'Already all on ${ApPlayers.labelFor(target)} — nothing to change.'
+              : 'Goalie set to ${ApPlayers.labelFor(target)} for the whole game — ${toFlip.length} event(s) updated.')),
+    );
+  }
+
   // Load attendance data for the current game
   Future<void> _loadAttendanceData() async {
     if (!mounted) return;
@@ -1462,6 +1615,7 @@ class _LogStatsScreenState extends State<LogStatsScreen> {
                     setState(() {
                       _selectedGoalie = player;
                     });
+                    if (player != null) _rememberGoalie(player);
                   },
                   initialIsPowerPlay: _currentSituation == GoalSituation.powerPlay,
                   onPowerPlayChanged: (val) {
@@ -1472,6 +1626,16 @@ class _LogStatsScreenState extends State<LogStatsScreen> {
                     _changeGameSituation(val ? GoalSituation.shortHanded : GoalSituation.evenStrength);
                   },
                 ),
+
+                if (_goalies.length >= 2)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: _showGoalieFixDialog,
+                      icon: const Icon(Icons.swap_horiz, size: 18),
+                      label: const Text('Wrong goalie? Fix for whole game'),
+                    ),
+                  ),
 
                 const SizedBox(height: 16),
 
